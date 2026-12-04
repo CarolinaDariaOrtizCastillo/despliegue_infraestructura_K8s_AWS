@@ -2,7 +2,7 @@
 
 Repositorio de la práctica calificada **S09 | AP7**: migración de la tienda en línea **Andes Market** a una arquitectura de 3 capas (`frontend`, `api`, `db`) sobre **Amazon EKS**, aprovisionada 100 % con **Terraform**, expuesta con **AWS Load Balancer Controller (ALB)**, escalada automáticamente con **HPA** y automatizada con **GitHub Actions + OIDC**.
 
-> **Video demostrativo (5–8 min):** `[Enlace pendiente a YouTube no listado / Google Drive]`
+> **Video demostrativo (5–8 min): https://youtu.be/48F3bIH8_zs?si=2bdd0YYajWr1UT5o 
 
 ---
 
