@@ -1,0 +1,190 @@
+# Informe S09 · AP7: Despliegue de Infraestructura K8s en AWS (Andes Market)
+
+---
+
+## Portada
+
+- **Curso:** Kubernetes y DevOps
+- **Actividad:** S09 · AP7 — Práctica Calificada: Despliegue de Infraestructura K8s en AWS
+- **Estudiante:** Carolina Daria Ortiz Castillo
+- **Región AWS:** `us-east-1`
+- **Video demostrativo (5–8 min):** `[COMPLETAR URL DE YOUTUBE NO LISTADO / GOOGLE DRIVE]`
+
+---
+
+## 1. Arquitectura de la Solución
+
+La infraestructura de **Andes Market** se desplegó 100 % con Terraform sobre una VPC dedicada (`10.0.0.0/16`) distribuida en dos zonas de disponibilidad (`us-east-1a` y `us-east-1b`). Solo el **Application Load Balancer (ALB)** y un único **NAT Gateway** residen en subredes públicas; los nodos worker de Amazon EKS (`c7i-flex.large`), los pods de la aplicación de 3 capas (`frontend`, `api`, `db`) y el almacenamiento EBS `gp3` viven aislados en subredes privadas.
+
+
+```mermaid
+flowchart TB
+    User["Usuarios (Internet)"] --> ALB["ALB Publico (Ingress)<br/>/ -> frontend | /api -> api"]
+    subgraph VPC["VPC 10.0.0.0/16 (2 AZs: us-east-1a, us-east-1b)"]
+        subgraph Pub["Subredes Publicas (elb=1)"]
+            ALB
+            NAT["NAT Gateway (1x)"]
+        end
+        subgraph Priv["Subredes Privadas (internal-elb=1) · Nodos EKS (c7i-flex.large)"]
+            subgraph NS["Namespace: andes-prod"]
+                FE["frontend (Nginx)<br/>2 replicas"]
+                API["api (Node.js)<br/>HPA 2..6 pods"]
+                DB["db (PostgreSQL)<br/>StatefulSet + EBS gp3 5Gi"]
+                FE --> API
+                API --> DB
+            end
+            Addons["Complementos: metrics-server, AWS LB Controller, EBS CSI Driver"]
+        end
+        ALB --> FE
+        ALB --> API
+        Priv -->|Salida a Internet| NAT
+    end
+    GHA["GitHub Actions"] -->|Push imagen| ECR["Amazon ECR"]
+    ECR -->|Pull imagen| Priv
+    Priv -->|Logs| CW["Amazon CloudWatch"]
+```
+
+---
+
+## 2. Evidencias de las 9 Fases
+
+### Fase 1 · Red base con IaC (Terraform)
+Se aprovisionó la VPC `10.0.0.0/16` en 2 zonas de disponibilidad con 2 subredes públicas (`kubernetes.io/role/elb=1`), 2 subredes privadas (`kubernetes.io/role/internal-elb=1`), un Internet Gateway y un único NAT Gateway para optimizar costos.
+
+> **[AQUÍ ADJUNTAR CAPTURA 1: Salida de `terraform plan`]**
+>
+> **[AQUÍ ADJUNTAR CAPTURA 2: VPC vista en la consola web de AWS (subredes públicas, privadas, IGW y NAT Gateway)]**
+
+---
+
+### Fase 2 · Clúster Amazon EKS
+Se creó el clúster `andes-eks-ortiz` (Kubernetes `1.31`) con un Managed Node Group de 2 nodos `c7i-flex.large` (mínimo 1, máximo 3) desplegados en las subredes privadas.
+
+> **[AQUÍ ADJUNTAR CAPTURA 3: Salida de `kubectl get nodes -o wide` mostrando los 2 nodos en estado `Ready` con IPs privadas]**
+
+---
+
+### Fase 3 · Complementos del clúster
+Se instalaron `metrics-server` y `aws-load-balancer-controller` con Helm, junto con el addon `aws-ebs-csi-driver` y el `StorageClass` `gp3`.
+
+> **[AQUÍ ADJUNTAR CAPTURA 4: Salida de `kubectl get pods -n kube-system`]**
+>
+> **[AQUÍ ADJUNTAR CAPTURA 5: Salida de `kubectl top nodes`]**
+
+---
+
+### Fase 4 · Imágenes en Amazon ECR
+Se construyeron los `Dockerfile` multi-stage con usuario no-root para `frontend` y `api`, y se publicaron en los 2 repositorios de Amazon ECR con escaneo de vulnerabilidades habilitado (`scan_on_push = true`) y etiqueta `v1.0.0`.
+
+> **[AQUÍ ADJUNTAR CAPTURA 6: Consola de Amazon ECR mostrando los repositorios `andes-market/api` y `andes-market/frontend` con etiqueta `v1.0.0` y escaneo]**
+
+---
+
+### Fase 5 · Despliegue de la aplicación (3 capas)
+Se desplegó todo en el namespace `andes-prod`: PostgreSQL (`StatefulSet` con PVC `5Gi` en `gp3`, `Service` headless y `Secret`), API REST en Node.js (`Deployment` de 2 réplicas, `ConfigMap`, `Secret`, probes y límites) y Frontend Nginx (`Deployment` de 2 réplicas).
+
+> **[AQUÍ ADJUNTAR CAPTURA 7: Salida de `kubectl get all -n andes-prod`]**
+>
+> **[AQUÍ ADJUNTAR CAPTURA 8: Operación de crear y listar productos llegando a PostgreSQL (en la web o por terminal)]**
+
+---
+
+### Fase 6 · Exposición con Ingress (ALB)
+Se creó el recurso `Ingress` (`ingressClassName: alb`, `scheme: internet-facing`) enrutando `/` hacia `andes-frontend` y `/api` hacia `andes-api`.
+
+> **[AQUÍ ADJUNTAR CAPTURA 9: URL pública del ALB funcionando en el navegador]**
+>
+> **[AQUÍ ADJUNTAR CAPTURA 10: Salida de `kubectl describe ingress andes-ingress -n andes-prod`]**
+
+---
+
+### Fase 7 · Escalado automático (HPA)
+Se configuró el `HorizontalPodAutoscaler` `andes-api-hpa` (mínimo 2, máximo 6 réplicas, objetivo 60 % de CPU) y se ejecutó una prueba de carga con `k6` (`load-test/load.js`) durante 4 minutos.
+
+> **[AQUÍ ADJUNTAR CAPTURA 11: Salida de `kubectl get hpa -n andes-prod -w` mostrando el escalado de réplicas y posterior desescalado]**
+>
+> **[AQUÍ ADJUNTAR CAPTURA 12: Resumen final de la ejecución de `k6`]**
+
+---
+
+### Fase 8 · Actualización sin cortes y Rollback
+Se publicó `v1.1.0` de la API con `RollingUpdate` (`maxUnavailable: 0`, `maxSurge: 1`) mientras corría un bucle continuo de peticiones sin cortes. Luego se desplegó `v1.2.0-roto`, se diagnosticó el fallo `ErrImagePull`/`ImagePullBackOff` y se revirtió con `kubectl rollout undo`.
+
+> **[AQUÍ ADJUNTAR CAPTURA 13: Salida del bucle de peticiones sin errores cambiando de `v1.0.0` a `v1.1.0`]**
+>
+> **[AQUÍ ADJUNTAR CAPTURA 14: Salida de `kubectl rollout status`, `kubectl get pods -n andes-prod` (con error) y `kubectl describe pod`]**
+>
+> **[AQUÍ ADJUNTAR CAPTURA 15: Salida de `kubectl rollout undo deployment/andes-api -n andes-prod` y `kubectl rollout history deployment/andes-api -n andes-prod`]**
+
+---
+
+### Fase 9 · CI/CD, Observabilidad y Limpieza
+Se configuró el pipeline en GitHub Actions (`.github/workflows/deploy.yml`), se habilitaron los logs hacia Amazon CloudWatch con `aws-for-fluent-bit` y finalmente se destruyó toda la infraestructura con `terraform destroy`.
+
+> **[AQUÍ ADJUNTAR CAPTURA 16: Ejecución exitosa del pipeline en GitHub Actions]**
+>
+> **[AQUÍ ADJUNTAR CAPTURA 17: Logs de la API visibles en Amazon CloudWatch (`/aws/eks/andes-eks-ortiz/containers`)]**
+>
+> **[AQUÍ ADJUNTAR CAPTURA 18: Salida de `terraform destroy -auto-approve` completado]**
+>
+> **[AQUÍ ADJUNTAR CAPTURA 19: Consola de AWS vacía (sin clúster EKS, sin ALB, sin NAT Gateway ni volúmenes EBS huérfanos)]**
+
+---
+
+## 3. Preguntas de Comprensión
+
+### 1. ¿Por qué los nodos están en subredes privadas y qué función cumple el NAT Gateway? ¿Qué dejaría de funcionar si lo eliminas con el clúster activo?
+- Los nodos worker viven en **subredes privadas** para no tener IP pública ni quedar expuestos directamente a ataques desde Internet; solo el **ALB** y el **NAT Gateway** residen en subredes públicas.
+- El **NAT Gateway** permite que los nodos y pods en subredes privadas inicien conexiones salientes hacia Internet (egreso) sin aceptar conexiones entrantes.
+- **Si se elimina con el clúster activo:** los nodos pierden salida a Internet. Dejarían de funcionar el *pull* de imágenes desde registros externos, la descarga de charts Helm, las actualizaciones del sistema operativo del nodo y la comunicación saliente hacia APIs externas de AWS si no existen VPC Endpoints.
+
+### 2. Quita los `requests` de CPU del Deployment de `api`. ¿El HPA sigue escalando? Explica por qué y demuéstralo.
+- **No, el HPA deja de escalar** y muestra `cpu: <unknown>/60%` en la columna `TARGETS`.
+- **Por qué:** al usar `type: Utilization` (`averageUtilization: 60`), Kubernetes calcula el porcentaje dividiendo el uso actual de CPU (reportado por `metrics-server`) entre `resources.requests.cpu`. Sin `requests.cpu`, no existe denominador para calcular el porcentaje y el controlador HPA no puede tomar decisiones de escalado.
+
+> **[AQUÍ ADJUNTAR CAPTURA 20: Salida de `kubectl get hpa -n andes-prod` mostrando `cpu: <unknown>/60%` tras quitar `requests.cpu`]**
+
+### 3. Borra el pod de la base de datos. ¿Se pierden los productos? ¿Qué objetos de Kubernetes lo evitan y cómo?
+- **No se pierden los productos.**
+- **Objetos que lo evitan:**
+  1. **`StatefulSet` (`postgres-db`):** detecta que falta `postgres-db-0` y lo recrea manteniendo su identidad estable.
+  2. **`PersistentVolumeClaim` (`postgres-data-postgres-db-0`) y `PersistentVolume` (EBS `gp3`):** el almacenamiento persiste fuera del ciclo de vida del pod; al recrearse, Kubernetes vuelve a montar el mismo volumen EBS con todos los datos intactos.
+  3. **`Service` headless (`postgres-db`):** conserva el nombre DNS interno para que la API vuelva a conectarse automáticamente.
+
+> **[AQUÍ ADJUNTAR CAPTURA 21: Salida de `kubectl delete pod postgres-db-0 -n andes-prod`, pod recreado `1/1 Running` y productos intactos en la web/API]**
+
+### 4. ¿Qué diferencia hay entre `readinessProbe` y `livenessProbe`? ¿Qué pasaría en tu aplicación si configuras mal cada una?
+- **`readinessProbe`:** indica si el pod está **listo para recibir tráfico**. Si falla, Kubernetes retira su IP de los `Endpoints` del `Service` (y del Target Group del ALB), pero **no** reinicia el contenedor. *Si se configura mal:* los pods quedan `0/1 Ready`, no reciben tráfico y el ALB responde `502/503` aunque la app funcione.
+- **`livenessProbe`:** indica si el proceso sigue **vivo**. Si falla repetidamente, Kubernetes **mata y reinicia el contenedor**. *Si se configura mal* (por ejemplo, `initialDelaySeconds` demasiado corto): el contenedor entra en un bucle infinito de reinicios (`CrashLoopBackOff`) antes de terminar de arrancar.
+
+### 5. ¿Por qué usar IRSA (o Pod Identity) y OIDC en lugar de llaves de acceso de AWS, tanto en el clúster como en el pipeline?
+- Las **llaves de acceso estáticas** (`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) no caducan automáticamente y, si se filtran en Git o en un contenedor, dan acceso permanente hasta su rotación manual.
+- **IRSA / Pod Identity** y **OIDC** entregan **credenciales temporales de corta duración** vía `AWS STS` (`AssumeRoleWithWebIdentity`) ligadas a una identidad específica (`ServiceAccount` o repositorio/rama concreta), aplicando el principio de **mínimo privilegio** sin guardar secretos fijos.
+
+### 6. ¿Cuánto costaría tu ambiente encendido 24/7 durante un mes y qué dos cambios harías para reducir ese costo?
+Estimación mensual en `us-east-1` (730 horas/mes):
+- **Plano de control Amazon EKS:** $0.10/h × 730 h = **$73.00/mes**.
+- **2 nodos EC2 `c7i-flex.large`:** ~$0.089/h × 2 × 730 h ≈ **$129.94/mes**.
+- **1 NAT Gateway:** $0.045/h × 730 h = **$32.85/mes** (+ datos procesados).
+- **1 Application Load Balancer (ALB):** $0.0225/h × 730 h ≈ **$16.43/mes** (+ LCU).
+- **Volumen EBS `gp3` (5 GiB):** $0.08/GB-mes × 5 = **$0.40/mes**.
+- **Total estimado 24/7:** **~$252–$260 USD/mes**.
+
+**Dos cambios para reducir el costo:**
+1. Usar **instancias Spot** (o `t3.small` en entornos no productivos) en el Managed Node Group para reducir el cómputo entre **60 % y 70 %**.
+2. **Apagar/destruir clústeres de desarrollo fuera de horario laboral** y utilizar **VPC Endpoints** para S3/ECR para evitar costos de tráfico por el NAT Gateway.
+
+---
+
+## 4. Problemas Encontrados y Cómo se Resolvieron
+
+1. **Restricciones de IAM en AWS Academy (`voclabs`):** el módulo comunitario `terraform-aws-modules/eks` fallaba con `AccessDenied` en `iam:GetRole` y `voclabs` bloqueaba `iam:CreateOpenIDConnectProvider` / `iam:TagPolicy`. **Solución:** se reemplazó por recursos nativos (`aws_eks_cluster`, `aws_eks_node_group`) utilizando el rol preexistente `LabRole`.
+2. **Límite de Elastic IPs (`AddressLimitExceeded`):** existían 5 EIPs sin asociar en la cuenta. **Solución:** se liberó una EIP sin uso con `aws ec2 release-address` para crear el NAT Gateway.
+3. **Fallo de `ebs-csi-controller` por IMDSv2 (`StatusCode: 401`):** los nodos con Amazon Linux 2023 tenían `HttpPutResponseHopLimit = 1`, impidiendo a los pods leer `LabRole`. **Solución:** se actualizó el límite de saltos a `2` (`--http-put-response-hop-limit 2`) en las instancias EC2 del clúster.
+4. **Contenedores no-root en Kubernetes (`CreateContainerConfigError` y `/run/nginx.pid`):** `runAsNonRoot: true` requería UID numérico (`runAsUser: 100` en API y `101` en Frontend) y Nginx necesitaba escribir su PID en `/tmp/nginx.pid`. **Solución:** se agregaron los UIDs en los Deployment y se ajustó el `Dockerfile` de `frontend`.
+
+---
+
+## 5. Estimación de Costos (AWS Pricing Calculator)
+
+> **[AQUÍ ADJUNTAR CAPTURA 22: Presupuesto mensual en AWS Pricing Calculator]**

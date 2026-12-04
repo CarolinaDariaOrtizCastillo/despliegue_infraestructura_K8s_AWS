@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Andes Market · Catálogo en Amazon EKS</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 2rem 1rem;
+    }
+    .container { max-width: 900px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 2rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { font-size: 1.75rem; color: var(--accent); }
+    .badge {
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 0.35rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .badge strong { color: var(--ok); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+    .card h2 { font-size: 1.15rem; margin-bottom: 1rem; }
+    form {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr auto;
+      gap: 0.75rem;
+    }
+    @media (max-width: 640px) {
+      form { grid-template-columns: 1fr; }
+    }
+    input, select, button {
+      padding: 0.65rem 0.9rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    button {
+      background: var(--accent);
+      color: #0f172a;
+      font-weight: 600;
+      border: none;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent-hover); }
+    table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; }
+    th, td {
+      text-align: left;
+      padding: 0.75rem;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-size: 0.85rem; text-transform: uppercase; }
+    .status { font-size: 0.9rem; color: var(--muted); margin-top: 0.75rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Andes Market</h1>
+        <p style="color: var(--muted); font-size: 0.95rem;">Catálogo en línea · Arquitectura 3 capas en Amazon EKS</p>
+      </div>
+      <div class="badge" id="api-meta">API: <strong>cargando...</strong></div>
+    </header>
+
+    <section class="card">
+      <h2>Agregar nuevo producto</h2>
+      <form id="product-form">
+        <input type="text" id="name" placeholder="Nombre del producto" required />
+        <input type="number" id="price" placeholder="Precio (S/)" step="0.01" min="0" required />
+        <select id="category">
+          <option value="Tecnología">Tecnología</option>
+          <option value="Alimentos">Alimentos</option>
+          <option value="Accesorios">Accesorios</option>
+          <option value="General">General</option>
+        </select>
+        <button type="submit">Guardar</button>
+      </form>
+      <div class="status" id="form-status"></div>
+    </section>
+
+    <section class="card">
+      <h2>Catálogo de productos</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Producto</th>
+            <th>Categoría</th>
+            <th>Precio (S/)</th>
+          </tr>
+        </thead>
+        <tbody id="products-body">
+          <tr><td colspan="4" style="color: var(--muted);">Cargando productos...</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <script>
+    const apiMeta = document.getElementById('api-meta');
+    const tbody = document.getElementById('products-body');
+    const form = document.getElementById('product-form');
+    const formStatus = document.getElementById('form-status');
+
+    async function loadProducts() {
+      try {
+        const res = await fetch('/api/products');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        apiMeta.innerHTML = `API: <strong>${data.version}</strong> · Pod: ${data.pod}`;
+
+        if (!data.products || data.products.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="4">No hay productos registrados.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = data.products.map(p => `
+          <tr>
+            <td>#${p.id}</td>
+            <td>${escapeHtml(p.name)}</td>
+            <td>${escapeHtml(p.category || 'General')}</td>
+            <td>S/ ${Number(p.price).toFixed(2)}</td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        apiMeta.innerHTML = `API: <strong style="color:#ef4444;">error</strong>`;
+        tbody.innerHTML = `<tr><td colspan="4" style="color:#ef4444;">Error cargando productos: ${err.message}</td></tr>`;
+      }
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      formStatus.textContent = 'Guardando...';
+      try {
+        const res = await fetch('/api/products', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: document.getElementById('name').value,
+            price: parseFloat(document.getElementById('price').value),
+            category: document.getElementById('category').value,
+          }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        form.reset();
+        formStatus.textContent = 'Producto registrado en PostgreSQL.';
+        await loadProducts();
+      } catch (err) {
+        formStatus.textContent = `Error: ${err.message}`;
+      }
+    });
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    loadProducts();
+  </script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+aws_region         = "us-east-1"
+project_tag        = "AP7"
+student_lastname   = "tuapellido"
+student_fullname   = "tuapellido-tunombre"
+cluster_version    = "1.31"
+node_instance_type = "c7i-flex.large"
+github_repo        = "tu-usuario-github/andes-eks-tuapellido"
