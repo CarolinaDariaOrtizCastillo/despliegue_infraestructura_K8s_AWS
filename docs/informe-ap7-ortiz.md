@@ -131,8 +131,6 @@ Se publicó `v1.1.0` de la API con `RollingUpdate` (`maxUnavailable: 0`, `maxSur
 ### Fase 9 · CI/CD, Observabilidad y Limpieza
 Se configuró el pipeline en GitHub Actions (`.github/workflows/deploy.yml`), se habilitaron los logs hacia Amazon CloudWatch con `aws-for-fluent-bit` y finalmente se destruyó toda la infraestructura con `terraform destroy`.
 
-> **[AQUÍ ADJUNTAR CAPTURA 16: Ejecución exitosa del pipeline en GitHub Actions]**
-
 <img width="1065" height="386" alt="Captura de pantalla 2026-12-03 215106" src="https://github.com/user-attachments/assets/422f8fc6-6426-47a2-a214-717e18810476" />
 
 <img width="905" height="645" alt="Captura de pantalla 2026-12-03 215256" src="https://github.com/user-attachments/assets/5e6dbf1b-183f-4887-91e3-eede3098dd4c" />
