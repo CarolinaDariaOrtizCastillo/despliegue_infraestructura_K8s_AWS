@@ -51,70 +51,80 @@ flowchart TB
 ### Fase 1 · Red base con IaC (Terraform)
 Se aprovisionó la VPC `10.0.0.0/16` en 2 zonas de disponibilidad con 2 subredes públicas (`kubernetes.io/role/elb=1`), 2 subredes privadas (`kubernetes.io/role/internal-elb=1`), un Internet Gateway y un único NAT Gateway para optimizar costos.
 
-> **[AQUÍ ADJUNTAR CAPTURA 1: Salida de `terraform plan`]**
->
-> **[AQUÍ ADJUNTAR CAPTURA 2: VPC vista en la consola web de AWS (subredes públicas, privadas, IGW y NAT Gateway)]**
+<img width="927" height="598" alt="Captura de pantalla 2026-12-03 183928" src="https://github.com/user-attachments/assets/963cae27-fc49-42af-ab27-b6952d736769" />
+
+<img width="1472" height="637" alt="Captura de pantalla 2026-12-03 184701" src="https://github.com/user-attachments/assets/e4a7ca92-8050-4992-8d60-c216dbf40351" />
+
+<img width="1915" height="867" alt="Captura de pantalla 2026-12-03 193312" src="https://github.com/user-attachments/assets/cb445d9d-8391-4ac1-8f83-e8474416cbb0" />
 
 ---
 
 ### Fase 2 · Clúster Amazon EKS
 Se creó el clúster `andes-eks-ortiz` (Kubernetes `1.31`) con un Managed Node Group de 2 nodos `c7i-flex.large` (mínimo 1, máximo 3) desplegados en las subredes privadas.
 
-> **[AQUÍ ADJUNTAR CAPTURA 3: Salida de `kubectl get nodes -o wide` mostrando los 2 nodos en estado `Ready` con IPs privadas]**
+<img width="1463" height="200" alt="Captura de pantalla 2026-12-03 184823" src="https://github.com/user-attachments/assets/7836c4a5-d31b-4845-9030-38a2df437440" />
 
 ---
 
 ### Fase 3 · Complementos del clúster
 Se instalaron `metrics-server` y `aws-load-balancer-controller` con Helm, junto con el addon `aws-ebs-csi-driver` y el `StorageClass` `gp3`.
 
-> **[AQUÍ ADJUNTAR CAPTURA 4: Salida de `kubectl get pods -n kube-system`]**
->
-> **[AQUÍ ADJUNTAR CAPTURA 5: Salida de `kubectl top nodes`]**
+<img width="808" height="672" alt="Captura de pantalla 2026-12-03 185226" src="https://github.com/user-attachments/assets/f60230bd-d181-4fcc-8098-3bf859b17d46" />
 
 ---
 
 ### Fase 4 · Imágenes en Amazon ECR
 Se construyeron los `Dockerfile` multi-stage con usuario no-root para `frontend` y `api`, y se publicaron en los 2 repositorios de Amazon ECR con escaneo de vulnerabilidades habilitado (`scan_on_push = true`) y etiqueta `v1.0.0`.
 
-> **[AQUÍ ADJUNTAR CAPTURA 6: Consola de Amazon ECR mostrando los repositorios `andes-market/api` y `andes-market/frontend` con etiqueta `v1.0.0` y escaneo]**
+<img width="1917" height="481" alt="Captura de pantalla 2026-12-03 193343" src="https://github.com/user-attachments/assets/28450b1a-b044-4e79-9ed7-2171dd4f021f" />
+
+<img width="1917" height="837" alt="Captura de pantalla 2026-12-03 193352" src="https://github.com/user-attachments/assets/909ea354-0471-45cf-83d7-0f9b5768deb7" />
+
+<img width="1917" height="758" alt="Captura de pantalla 2026-12-03 193403" src="https://github.com/user-attachments/assets/bdf056d3-af87-4260-88f0-8e5cef9ccb29" />
 
 ---
 
 ### Fase 5 · Despliegue de la aplicación (3 capas)
 Se desplegó todo en el namespace `andes-prod`: PostgreSQL (`StatefulSet` con PVC `5Gi` en `gp3`, `Service` headless y `Secret`), API REST en Node.js (`Deployment` de 2 réplicas, `ConfigMap`, `Secret`, probes y límites) y Frontend Nginx (`Deployment` de 2 réplicas).
 
-> **[AQUÍ ADJUNTAR CAPTURA 7: Salida de `kubectl get all -n andes-prod`]**
->
-> **[AQUÍ ADJUNTAR CAPTURA 8: Operación de crear y listar productos llegando a PostgreSQL (en la web o por terminal)]**
+<img width="773" height="365" alt="Captura de pantalla 2026-12-03 212934" src="https://github.com/user-attachments/assets/d64ec339-93a8-41a9-9814-a54c1a0cf07b" />
+
+<img width="1166" height="435" alt="Captura de pantalla 2026-12-03 213028" src="https://github.com/user-attachments/assets/7b3f362f-aff3-438a-8852-ba88a7272806" />
+
+<img width="1782" height="953" alt="Captura de pantalla 2026-12-03 191416" src="https://github.com/user-attachments/assets/881f5948-2555-42b4-8bef-16b631607391" />
 
 ---
 
 ### Fase 6 · Exposición con Ingress (ALB)
 Se creó el recurso `Ingress` (`ingressClassName: alb`, `scheme: internet-facing`) enrutando `/` hacia `andes-frontend` y `/api` hacia `andes-api`.
 
-> **[AQUÍ ADJUNTAR CAPTURA 9: URL pública del ALB funcionando en el navegador]**
->
-> **[AQUÍ ADJUNTAR CAPTURA 10: Salida de `kubectl describe ingress andes-ingress -n andes-prod`]**
+<img width="925" height="473" alt="Captura de pantalla 2026-12-03 213251" src="https://github.com/user-attachments/assets/dd85a571-603f-46af-a515-a0c2571ad6a1" />
 
 ---
 
 ### Fase 7 · Escalado automático (HPA)
 Se configuró el `HorizontalPodAutoscaler` `andes-api-hpa` (mínimo 2, máximo 6 réplicas, objetivo 60 % de CPU) y se ejecutó una prueba de carga con `k6` (`load-test/load.js`) durante 4 minutos.
 
-> **[AQUÍ ADJUNTAR CAPTURA 11: Salida de `kubectl get hpa -n andes-prod -w` mostrando el escalado de réplicas y posterior desescalado]**
->
-> **[AQUÍ ADJUNTAR CAPTURA 12: Resumen final de la ejecución de `k6`]**
+<img width="816" height="497" alt="Captura de pantalla 2026-12-03 192048" src="https://github.com/user-attachments/assets/15f0a47c-1e42-4e4d-bfe6-55b5a8537426" />
+
+<img width="718" height="845" alt="Captura de pantalla 2026-12-03 192117" src="https://github.com/user-attachments/assets/5056fc31-3fe8-4a71-9e19-9201c1df4f58" />
 
 ---
 
 ### Fase 8 · Actualización sin cortes y Rollback
 Se publicó `v1.1.0` de la API con `RollingUpdate` (`maxUnavailable: 0`, `maxSurge: 1`) mientras corría un bucle continuo de peticiones sin cortes. Luego se desplegó `v1.2.0-roto`, se diagnosticó el fallo `ErrImagePull`/`ImagePullBackOff` y se revirtió con `kubectl rollout undo`.
 
-> **[AQUÍ ADJUNTAR CAPTURA 13: Salida del bucle de peticiones sin errores cambiando de `v1.0.0` a `v1.1.0`]**
->
-> **[AQUÍ ADJUNTAR CAPTURA 14: Salida de `kubectl rollout status`, `kubectl get pods -n andes-prod` (con error) y `kubectl describe pod`]**
->
-> **[AQUÍ ADJUNTAR CAPTURA 15: Salida de `kubectl rollout undo deployment/andes-api -n andes-prod` y `kubectl rollout history deployment/andes-api -n andes-prod`]**
+<img width="1152" height="92" alt="Captura de pantalla 2026-12-03 213726" src="https://github.com/user-attachments/assets/965eab4d-9666-4d60-8c1c-23514e864659" />
+
+<img width="986" height="353" alt="Captura de pantalla 2026-12-03 213735" src="https://github.com/user-attachments/assets/9acff393-8a8a-4adc-a8fd-45654d320496" />
+
+<img width="1200" height="352" alt="Captura de pantalla 2026-12-03 213803" src="https://github.com/user-attachments/assets/ce4b0adf-6dbb-486d-b482-fc9de4de5154" />
+
+<img width="915" height="616" alt="Captura de pantalla 2026-12-03 213846" src="https://github.com/user-attachments/assets/780d336d-bbc7-4de2-a9af-dcdd1083a434" />
+
+<img width="1342" height="642" alt="Captura de pantalla 2026-12-03 213903" src="https://github.com/user-attachments/assets/d6db21a7-818f-45d0-bf6a-5c002d511f68" />
+
+<img width="1000" height="442" alt="Captura de pantalla 2026-12-03 215126" src="https://github.com/user-attachments/assets/f50d961b-da86-492e-852b-5ef2e42388b3" />
 
 ---
 
@@ -122,12 +132,10 @@ Se publicó `v1.1.0` de la API con `RollingUpdate` (`maxUnavailable: 0`, `maxSur
 Se configuró el pipeline en GitHub Actions (`.github/workflows/deploy.yml`), se habilitaron los logs hacia Amazon CloudWatch con `aws-for-fluent-bit` y finalmente se destruyó toda la infraestructura con `terraform destroy`.
 
 > **[AQUÍ ADJUNTAR CAPTURA 16: Ejecución exitosa del pipeline en GitHub Actions]**
->
-> **[AQUÍ ADJUNTAR CAPTURA 17: Logs de la API visibles en Amazon CloudWatch (`/aws/eks/andes-eks-ortiz/containers`)]**
->
-> **[AQUÍ ADJUNTAR CAPTURA 18: Salida de `terraform destroy -auto-approve` completado]**
->
-> **[AQUÍ ADJUNTAR CAPTURA 19: Consola de AWS vacía (sin clúster EKS, sin ALB, sin NAT Gateway ni volúmenes EBS huérfanos)]**
+
+<img width="1065" height="386" alt="Captura de pantalla 2026-12-03 215106" src="https://github.com/user-attachments/assets/422f8fc6-6426-47a2-a214-717e18810476" />
+
+<img width="905" height="645" alt="Captura de pantalla 2026-12-03 215256" src="https://github.com/user-attachments/assets/5e6dbf1b-183f-4887-91e3-eede3098dd4c" />
 
 ---
 
@@ -182,9 +190,3 @@ Estimación mensual en `us-east-1` (730 horas/mes):
 2. **Límite de Elastic IPs (`AddressLimitExceeded`):** existían 5 EIPs sin asociar en la cuenta. **Solución:** se liberó una EIP sin uso con `aws ec2 release-address` para crear el NAT Gateway.
 3. **Fallo de `ebs-csi-controller` por IMDSv2 (`StatusCode: 401`):** los nodos con Amazon Linux 2023 tenían `HttpPutResponseHopLimit = 1`, impidiendo a los pods leer `LabRole`. **Solución:** se actualizó el límite de saltos a `2` (`--http-put-response-hop-limit 2`) en las instancias EC2 del clúster.
 4. **Contenedores no-root en Kubernetes (`CreateContainerConfigError` y `/run/nginx.pid`):** `runAsNonRoot: true` requería UID numérico (`runAsUser: 100` en API y `101` en Frontend) y Nginx necesitaba escribir su PID en `/tmp/nginx.pid`. **Solución:** se agregaron los UIDs en los Deployment y se ajustó el `Dockerfile` de `frontend`.
-
----
-
-## 5. Estimación de Costos (AWS Pricing Calculator)
-
-> **[AQUÍ ADJUNTAR CAPTURA 22: Presupuesto mensual en AWS Pricing Calculator]**
