@@ -8,8 +8,8 @@
 - **Actividad:** S09 · AP7 — Práctica Calificada: Despliegue de Infraestructura K8s en AWS
 - **Estudiante:** Carolina Daria Ortiz Castillo
 - **Región AWS:** `us-east-1`
-- **Video demostrativo (5–8 min):** `[COMPLETAR URL DE YOUTUBE NO LISTADO / GOOGLE DRIVE]`
-
+- **Video demostrativo (5–8 min):** [https://youtu.be/48F3bIH8_zs
+](https://youtu.be/48F3bIH8_zs?si=9WZLd4bsKK7x-Mjr)
 ---
 
 ## 1. Arquitectura de la Solución
